@@ -83,7 +83,20 @@ def init_db():
 # Initialize DB on startup
 init_db()
 
-# --- CRUD OPERATIONS ---
+# --- USER AUTH & REGISTRATION ---
+def register_user(username, password):
+    conn = get_connection()
+    c = conn.cursor()
+    try:
+        c.execute("INSERT INTO users (username, password) VALUES (?, ?)", 
+                  (username, hash_password(password)))
+        conn.commit()
+        return True, "Account created successfully! You can now log in."
+    except sqlite3.IntegrityError:
+        return False, "Username already exists. Please choose another."
+    finally:
+        conn.close()
+
 def authenticate_user(username, password):
     conn = get_connection()
     c = conn.cursor()
@@ -93,6 +106,7 @@ def authenticate_user(username, password):
     conn.close()
     return user
 
+# --- EMPLOYEE CRUD OPERATIONS ---
 def add_employee(emp_id, name, email, department, role, salary, join_date):
     conn = get_connection()
     c = conn.cursor()
@@ -133,28 +147,52 @@ if "logged_in" not in st.session_state:
 if "username" not in st.session_state:
     st.session_state.username = ""
 
-# --- LOGIN VIEW ---
+# --- LOGIN & REGISTER VIEW ---
 def login_page():
     col1, col2, col3 = st.columns([1, 1.5, 1])
     with col2:
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("<div class='main-header'>🏢 Nexus EMS</div>", unsafe_allow_html=True)
-        st.markdown("<div class='sub-header'>Sign in to manage workforce records</div>", unsafe_allow_html=True)
+        st.markdown("<div class='sub-header'>Sign in or create a new user account</div>", unsafe_allow_html=True)
         
-        with st.form("login_form"):
-            username = st.text_input("Username", placeholder="Enter admin")
-            password = st.text_input("Password", type="password", placeholder="Enter admin123")
-            submit = st.form_submit_button("Login", use_container_width=True, type="primary")
+        tab_login, tab_register = st.tabs(["🔐 Login", "📝 Register New User"])
+        
+        with tab_login:
+            with st.form("login_form"):
+                username = st.text_input("Username", placeholder="Enter your username")
+                password = st.text_input("Password", type="password", placeholder="Enter your password")
+                submit = st.form_submit_button("Login", use_container_width=True, type="primary")
+                
+                if submit:
+                    if authenticate_user(username, password):
+                        st.session_state.logged_in = True
+                        st.session_state.username = username
+                        st.rerun()
+                    else:
+                        st.error("Invalid username or password.")
             
-            if submit:
-                if authenticate_user(username, password):
-                    st.session_state.logged_in = True
-                    st.session_state.username = username
-                    st.rerun()
-                else:
-                    st.error("Invalid username or password.")
-        
-        st.info("💡 **Demo Credentials:** Username: `admin` | Password: `admin123`")
+            st.info("💡 **Demo Admin:** Username: `admin` | Password: `admin123`")
+
+        with tab_register:
+            with st.form("register_form", clear_on_submit=True):
+                new_user = st.text_input("Choose Username*", placeholder="e.g., rahul_hr")
+                new_pass = st.text_input("Create Password*", type="password", placeholder="Enter a strong password")
+                confirm_pass = st.text_input("Confirm Password*", type="password", placeholder="Re-enter password")
+                reg_submit = st.form_submit_button("Create Account", use_container_width=True, type="primary")
+                
+                if reg_submit:
+                    if not new_user or not new_pass:
+                        st.warning("Please fill in both username and password.")
+                    elif new_pass != confirm_pass:
+                        st.error("Passwords do not match!")
+                    elif len(new_pass) < 4:
+                        st.warning("Password must be at least 4 characters long.")
+                    else:
+                        success, msg = register_user(new_user.strip(), new_pass)
+                        if success:
+                            st.success(msg)
+                        else:
+                            st.error(msg)
 
 # --- MAIN DASHBOARD VIEW ---
 def main_app():
@@ -231,43 +269,3 @@ def main_app():
 
     # PAGE 3: UPDATE & DELETE
     elif menu == "✏️ Update / Delete":
-        st.markdown("<div class='main-header'>Modify or Remove Records</div>", unsafe_allow_html=True)
-        
-        if df.empty:
-            st.warning("No employees available to edit.")
-            return
-
-        emp_list = df["emp_id"].tolist()
-        selected_id = st.selectbox("Select Employee ID", emp_list)
-        emp_data = df[df["emp_id"] == selected_id].iloc[0] 
-
-        st.info(f"Editing record for: **{emp_data['name']}** ({emp_data['email']})")
-
-        tab1, tab2 = st.tabs(["Update Details", "Delete Record"])
-
-        with tab1:
-            with st.form("update_form"):
-                depts = ["Engineering", "Human Resources", "Sales", "Marketing", "Finance"]
-                current_dept_idx = depts.index(emp_data["department"]) if emp_data["department"] in depts else 0
-                
-                new_dept = st.selectbox("Department", depts, index=current_dept_idx)
-                new_role = st.text_input("Job Role", value=emp_data["role"])
-                new_salary = st.number_input("Monthly Salary ($)", value=float(emp_data["salary"]), step=500.0)
-                
-                if st.form_submit_button("Update Employee", type="primary"):
-                    update_employee(selected_id, new_dept, new_role, new_salary)
-                    st.success("Record updated! Refreshing...")
-                    st.rerun()
-
-        with tab2:
-            st.warning("⚠️ This action is permanent and cannot be undone.")
-            if st.button("Permanently Delete Employee", type="primary"):
-                delete_employee(selected_id)
-                st.success("Employee deleted.")
-                st.rerun()
-
-# --- APP ROUTER ---
-if st.session_state.logged_in:
-    main_app()
-else:
-    login_page()
