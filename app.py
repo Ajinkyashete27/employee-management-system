@@ -269,3 +269,14 @@ def main_app():
 
     # PAGE 3: UPDATE & DELETE
     elif menu == "✏️ Update / Delete":
+        st.markdown("<div class='main-header'>Modify or Remove Records</div>", unsafe_allow_html=True)
+        
+        if df.empty:
+            st.warning("No employees available to edit.")
+            return
+
+        emp_list = df["emp_id"].tolist()
+        selected_id = st.selectbox("Select Employee ID", emp_list)
+        emp_data = df[df["emp_id"] == selected_id].iloc
+
+        st.info(f"Editing record for: **{emp_data['name']}** ({emp_data['email']})")
